@@ -7,18 +7,31 @@ const TASK_ARRAY_FIELDS = ['labels', 'checklist', 'attachments'] as const;
 /** API response fields that mirror the frontend camelCase model. */
 const TASK_CAMEL_FIELDS = ['projectId', 'sectionId', 'parentId', 'dueDate', 'dueTime', 'deadline', 'completedAt'] as const;
 
+/** Project fields that may arrive as snake_case from the API/Supabase. */
+const PROJECT_CAMEL_FIELDS = ['parentId'] as const;
+
 /**
  * Normalises a row before it enters memory. Hydrated rows (SQLite/Prisma/JSON backups) may
  * carry `null` for JSON columns, which made task rows crash on `undefined.length`.
  *
  * API responses may also arrive with snake_case keys such as `project_id`; this layer
  * coerces those into the canonical `projectId` shape so frontend filtering stays consistent.
+ * Project rows are also normalized so `parent_id` maps to `parentId`.
  */
 export function normalizeRow<K extends CollectionKey>(collection: K, row: RowOf<K>): RowOf<K> {
-  if (collection !== 'tasks' || !row) return row;
+  if (!row) return row;
   const source = row as unknown as Record<string, unknown>;
   let changed = false;
   const normalized: Record<string, unknown> = { ...source };
+
+  if (collection === 'tasks') {
+    for (const field of TASK_ARRAY_FIELDS) {
+      if (!Array.isArray(normalized[field])) {
+        normalized[field] = [];
+        changed = true;
+      }
+    }
+  }
 
   for (const field of TASK_ARRAY_FIELDS) {
     if (!Array.isArray(normalized[field])) {
@@ -54,6 +67,17 @@ export function normalizeRow<K extends CollectionKey>(collection: K, row: RowOf<
   if (source['completed_at'] !== undefined && source['completedAt'] === undefined) {
     normalized['completedAt'] = source['completed_at'];
     changed = true;
+  }
+
+  // Normalize project parent_id → parentId (snake_case from API/Supabase → camelCase)
+  if (collection === 'projects') {
+    for (const field of PROJECT_CAMEL_FIELDS) {
+      const snakeField = field.replace(/([A-Z])/g, '_$1').toLowerCase();
+      if (source[snakeField] !== undefined && source[field] === undefined) {
+        normalized[field] = source[snakeField];
+        changed = true;
+      }
+    }
   }
 
   return changed ? (normalized as unknown as RowOf<K>) : row;

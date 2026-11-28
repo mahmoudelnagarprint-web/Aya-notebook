@@ -1,10 +1,11 @@
-import { useState, type ReactNode } from 'react';
-import type { Task } from '@ayatodoist/core-kernel';
+import { useState, useMemo, type ReactNode } from 'react';
+import type { Task, Project } from '@ayatodoist/core-kernel';
 import { useKernel, useKernelVersion, useLanguage, useProjects } from '@ayatodoist/plugin-sdk/react';
-import { Button, Card, EmptyState, Icon, SectionHeading, cn, type Tone } from '@ayatodoist/plugin-sdk/ui';
+import { Button, Card, EmptyState, Icon, SectionHeading, Pill, cn, type Tone } from '@ayatodoist/plugin-sdk/ui';
 import { TaskRow } from './task-row';
 import { TaskDetail } from './task-detail';
 import { isOverdue, sortTasks, useTaskBuckets } from './helpers';
+import { collectDescendantProjectIds } from './project-tree';
 
 interface ViewProps {
   onAddTask?: () => void;
@@ -71,6 +72,7 @@ export function TaskList({
   onOpen,
   onAddTask,
   compact,
+  renderSubprojectBadge,
 }: {
   tasks: Task[];
   emptyTitle: string;
@@ -78,6 +80,7 @@ export function TaskList({
   onOpen: (id: string) => void;
   onAddTask?: () => void;
   compact?: boolean;
+  renderSubprojectBadge?: (task: Task) => React.ReactNode;
 }) {
   const projects = useProjects();
   const language = useLanguage();
@@ -96,7 +99,10 @@ export function TaskList({
   return (
     <ListCard>
       {tasks.map((task) => (
-        <TaskRow key={task.id} task={task} project={projects.find((project) => project.id === task.projectId)} onOpen={onOpen} compact={compact} />
+        <div key={task.id} className="relative group">
+          <TaskRow task={task} project={projects.find((project) => project.id === task.projectId)} onOpen={onOpen} compact={compact} />
+          {renderSubprojectBadge?.(task)}
+        </div>
       ))}
     </ListCard>
   );
@@ -200,10 +206,29 @@ export function ProjectView({ projectId, onAddTask }: ViewProps & { projectId: s
   const language = useLanguage();
   const projects = useProjects();
   const project = findProjectById(projects, projectId);
-  const tasks = sortTasks(kernel.store.list('tasks').filter((task) => task.projectId === projectId && !task.deletedAt));
+
+  // Collect descendant project IDs for filtering tasks
+  const descendantIds = useMemo(() => collectDescendantProjectIds(projectId, projects), [projectId, projects]);
+  const allRelatedProjectIds = useMemo(() => new Set([projectId, ...descendantIds]), [projectId, descendantIds]);
+
+  // Filter tasks belonging to this project and all its descendants
+  const allTasks = useMemo(() =>
+    sortTasks(kernel.store.list('tasks').filter((task) =>
+      allRelatedProjectIds.has(task.projectId) && !task.deletedAt
+    )),
+  [kernel, allRelatedProjectIds]);
+
   const [selected, setSelected] = useState<string | null>(null);
-  const open = tasks.filter((task) => !task.isCompleted);
-  const done = tasks.filter((task) => task.isCompleted);
+  const open = allTasks.filter((task) => !task.isCompleted);
+  const done = allTasks.filter((task) => task.isCompleted);
+
+  // Build a map of project ID to project for quick lookup when rendering subproject badges
+  const projectById = useMemo(() => {
+    const map = new Map<string, Project>();
+    for (const p of projects) map.set(p.id, p);
+    return map;
+  }, [projects]);
+
   return (
     <ViewShell
       title={project?.name ?? (language === 'ar' ? 'مشروع' : 'Project')}
@@ -213,7 +238,43 @@ export function ProjectView({ projectId, onAddTask }: ViewProps & { projectId: s
       count={open.length}
       onAddTask={onAddTask}
     >
-      <TaskList tasks={open} emptyTitle={language === 'ar' ? 'لا مهام في هذا المشروع' : 'No tasks in this project'} onOpen={setSelected} onAddTask={onAddTask} />
+      {/* Subproject info header when viewing a parent with descendants */}
+      {descendantIds.length > 0 ? (
+        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-[10px] border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800/50">
+          <Icon name="folderOpen" size={15} className="text-slate-500" />
+          <span className="text-[12px] text-slate-600 dark:text-slate-300">
+            {language === 'ar'
+              ? `${descendantIds.length} مشروع فرعي · ${allRelatedProjectIds.size} مشروعในมุมมอง`
+              : `${descendantIds.length} subproject(s) · ${allRelatedProjectIds.size} project(s) in view`}
+          </span>
+        </div>
+      ) : null}
+
+      <TaskList
+        tasks={open}
+        emptyTitle={language === 'ar' ? 'لا مهام في هذا المشروع' : 'No tasks in this project'}
+        onOpen={setSelected}
+        onAddTask={onAddTask}
+        renderSubprojectBadge={(task) => {
+          // Show subproject badge if the task belongs to a descendant project (not the direct parent)
+          if (task.projectId !== projectId && allRelatedProjectIds.has(task.projectId)) {
+            const subproject = projectById.get(task.projectId);
+            if (subproject) {
+              return (
+                <Pill
+                  key={`subproject-${task.projectId}`}
+                  tone={subproject.color === '#dc4c3e' ? 'rose' : 'blue'}
+                  className="ml-2"
+                >
+                  <span className="inline-block h-1.5 w-1.5 rounded-full mr-1" style={{ background: subproject.color }} />
+                  {subproject.name}
+                </Pill>
+              );
+            }
+          }
+          return null;
+        }}
+      />
       {done.length > 0 ? (
         <div>
           <p className="mb-1.5 px-1 text-[11px] font-bold uppercase tracking-wide text-slate-400">{language === 'ar' ? 'المنجز' : 'Completed'}</p>

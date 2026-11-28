@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useCallback, useState } from 'react';
 import { useKernel, useKernelVersion, useLabels, useProjects, useSections, useSettings, useTasks, useToolCount } from '@ayatodoist/plugin-sdk/react';
 import { useLanguage } from '@ayatodoist/plugin-sdk/react';
 import { Button, Icon, KpiCard, Pill, TextField, cn } from '@ayatodoist/plugin-sdk/ui';
-import { CompletedView, InboxView, LabelView, ProjectView, SidebarProjectRow, TaskResultsView, TodayView, UpcomingView, useTaskBuckets } from '@ayatodoist/plugin-tasks-core/ui';
+import { CompletedView, InboxView, LabelView, ProjectView, SidebarProjectRow, TaskResultsView, TodayView, UpcomingView, useTaskBuckets, buildProjectTree, computeProjectTaskCount } from '@ayatodoist/plugin-tasks-core/ui';
 import { ReportsView } from '@ayatodoist/plugin-reporting/ui';
 import { parseFilter, evaluateFilter } from '@ayatodoist/plugin-filters-labels';
 import { AyaChatDrawer, AyaInboxView } from '@ayatodoist/plugin-ai-agent/ui';
@@ -55,6 +55,7 @@ export function Shell() {
   const [addingProject, setAddingProject] = useState(false);
   const [projectName, setProjectName] = useState('');
   const [today] = useState(() => new Date());
+  const [expandedProjectIds, setExpandedProjectIds] = useState<Set<string>>(new Set());
 
   const collapsed = settings.sidebarCollapsed;
 
@@ -108,6 +109,18 @@ export function Shell() {
   const navigate = (kind: string, id?: string | null) => {
     runtimeStore.navigate({ kind: kind as never, id: id ?? null });
   };
+
+  const toggleProjectExpand = useCallback((projectId: string) => {
+    setExpandedProjectIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(projectId)) {
+        next.delete(projectId);
+      } else {
+        next.add(projectId);
+      }
+      return next;
+    });
+  }, []);
 
   const openTask = () => {
     if (state.route.kind === 'project' && state.route.id) runtimeStore.openQuickAdd(state.route.id);
@@ -334,16 +347,42 @@ export function Shell() {
             ) : null}
 
             <div className="space-y-0.5">
-              {projects.map((project) => (
-                <SidebarProjectRow
-                  key={project.id}
-                  project={project}
-                  active={state.route.kind === 'project' && state.route.id === project.id}
-                  count={tasks.filter((task) => task.projectId === project.id && !task.isCompleted).length}
-                  onClick={() => navigate('project', project.id)}
-                />
-              ))}
-              {projects.length === 0 ? <p className="px-2 py-1 text-[11px] text-white/30">لا مشاريع بعد</p> : null}
+              {(() => {
+                const projectTree = buildProjectTree(projects, { expandedByIds: expandedProjectIds });
+                const tasksForCount = tasks.filter((task) => !task.deletedAt);
+
+                function renderProjectNode(node: ReturnType<typeof buildProjectTree>[0]): React.ReactNode {
+                  const count = computeProjectTaskCount(node.id, tasksForCount, projects);
+                  const isActive = state.route.kind === 'project' && state.route.id === node.id;
+
+                  return (
+                    <div key={node.id}>
+                      <SidebarProjectRow
+                        project={node}
+                        active={isActive}
+                        count={count}
+                        onClick={() => navigate('project', node.id)}
+                        onToggleExpand={toggleProjectExpand}
+                        hasChildren={node.hasChildren}
+                        expanded={expandedProjectIds.has(node.id)}
+                        depth={node.depth}
+                      />
+                      {node.hasChildren && expandedProjectIds.has(node.id) ? (
+                        <div className="space-y-0.5">
+                          {node.children.map(renderProjectNode)}
+                        </div>
+                      ) : null}
+                    </div>
+
+                  );
+                }
+
+                if (projectTree.length === 0) {
+                  return <p className="px-2 py-1 text-[11px] text-white/30">لا مشاريع بعد</p>;
+                }
+
+                return projectTree.map(renderProjectNode);
+              })()}
             </div>
           </div>
 
