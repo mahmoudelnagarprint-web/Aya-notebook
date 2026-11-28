@@ -190,7 +190,7 @@ export function Shell() {
       type="button"
       onClick={onClick}
       className={cn(
-        'group flex h-9 w-full items-center gap-2.5 rounded-[8px] px-2.5 text-[12.5px] transition-colors',
+        'group flex w-full items-center gap-0.5 rounded-[8px] px-2.5 py-1.5 text-[12.5px] transition-colors',
         active ? 'bg-[#1e78ff] font-semibold text-white shadow-[0_8px_18px_-12px_rgba(30,120,255,.95)]' : 'text-slate-300/90 hover:bg-white/10 hover:text-white',
       )}
     >
@@ -280,28 +280,28 @@ export function Shell() {
         {/* ---------------------------------------------------------- sidebar */}
         <aside
           className={cn(
-            'app-sidebar flex shrink-0 flex-col overflow-hidden bg-[#16263e] text-slate-200',
+            'app-sidebar flex h-full shrink-0 flex-col overflow-hidden bg-[#16263e] text-slate-200',
             collapsed ? 'w-0' : 'w-[240px]',
           )}
         >
-          <div className="flex flex-col gap-3 px-3 pb-2 pt-3">
+          <div className="flex shrink-0 flex-col gap-1 px-3 pb-1 pt-2">
             <button
               type="button"
               onClick={openTask}
-              className="flex h-9 items-center justify-center gap-1.5 rounded-[8px] bg-[#1e78ff] text-[12.5px] font-bold text-white shadow-[0_10px_22px_-14px_rgba(30,120,255,1)] transition-colors hover:bg-[#1668e3]"
+              className="flex items-center justify-center gap-1.5 rounded-[8px] bg-[#1e78ff] py-1.5 text-sm font-bold text-white shadow-[0_10px_22px_-14px_rgba(30,120,255,1)] transition-colors hover:bg-[#1668e3]"
             >
               <Icon name="plus" size={15} strokeWidth={2.4} />
               إضافة مهمة
               <kbd className="ml-1 rounded bg-black/20 px-1 text-[9px] font-semibold text-white/70">Q</kbd>
             </button>
 
-            <div className="space-y-0.5">
+            <div className="flex flex-col gap-0.5">
               {NAV.map((item) => navButton(item, state.route.kind === item.kind, () => navigate(item.kind)))}
             </div>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-2">
-            <div className="mb-1 flex items-center justify-between px-1">
+          <div className="flex min-h-0 flex-1 flex-col px-3">
+            <div className="mb-1 flex shrink-0 items-center justify-between px-1">
               <span className="text-[10px] font-bold uppercase tracking-wider text-white/35">مشاريعي</span>
               <button
                 type="button"
@@ -346,7 +346,8 @@ export function Shell() {
               </div>
             ) : null}
 
-            <div className="space-y-0.5">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain pe-1 py-1 scrollbar-thin">
+              <div className="space-y-0.5">
               {(() => {
                 const projectTree = buildProjectTree(projects, { expandedByIds: expandedProjectIds });
                 const tasksForCount = tasks.filter((task) => !task.deletedAt);
@@ -368,7 +369,14 @@ export function Shell() {
                         depth={node.depth}
                       />
                       {node.hasChildren && expandedProjectIds.has(node.id) ? (
-                        <div className="space-y-0.5">
+                        <div
+                          className="space-y-0.5"
+                          style={{
+                            borderInlineStart: '2px solid rgba(148, 163, 184, 0.28)',
+                            marginInlineStart: '14px',
+                            paddingInlineStart: '10px',
+                          }}
+                        >
                           {node.children.map(renderProjectNode)}
                         </div>
                       ) : null}
@@ -383,15 +391,16 @@ export function Shell() {
 
                 return projectTree.map(renderProjectNode);
               })()}
+              </div>
             </div>
           </div>
 
-          <div className="space-y-0.5 border-t border-white/[0.06] px-3 py-2">
+          <div className="shrink-0 space-y-0.5 border-t border-white/[0.06] px-3 py-1.5">
             <button
               type="button"
               onClick={() => navigate('aya')}
               className={cn(
-                'flex h-9 w-full items-center gap-2.5 rounded-[8px] px-2.5 text-[12.5px] transition-colors',
+                'flex w-full items-center gap-0.5 rounded-[8px] px-2.5 py-1.5 text-[12.5px] transition-colors',
                 state.route.kind === 'aya' ? 'bg-[#1e78ff] font-semibold text-white' : 'text-slate-300/90 hover:bg-white/10 hover:text-white',
               )}
             >
@@ -406,9 +415,9 @@ export function Shell() {
           </div>
 
           {/* live status widget */}
-          <div className="m-2.5 rounded-[11px] bg-[#0f1b2d] p-3 ring-1 ring-white/[0.06]">
-            <div className="mb-2 flex items-center justify-between">
-              <span className="text-[10.5px] font-bold text-white/70">حالة آية المباشرة</span>
+          <div className="shrink-0 m-2 rounded-[9px] bg-[#0f1b2d] p-2 ring-1 ring-white/[0.06]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-bold text-white/70">حالة آية المباشرة</span>
               <span className="flex items-center gap-1 text-[9px] font-semibold text-emerald-400">
                 <span className="relative flex h-1.5 w-1.5">
                   <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-70" />
@@ -417,17 +426,9 @@ export function Shell() {
                 متصلة
               </span>
             </div>
-            <p className="truncate text-[11.5px] font-semibold text-white" dir="ltr">
-              {ayaModel ? ayaModel.label : 'لم يُضف مزوّد بعد'}
+            <p className="mt-0.5 truncate text-[11px] font-semibold text-white" dir="ltr">
+              {ayaModel ? ayaModel.label : 'لم يُضف مزوّد بعد'} · {ayaModel?.latency ? `${ayaModel.latency}ms` : '—'} · {toolCount} أدوات
             </p>
-            <div className="mt-2 grid grid-cols-2 gap-1.5 text-[9.5px] text-white/50">
-              <span className="rounded-[6px] bg-white/[0.05] px-1.5 py-1">
-                الكمون <b className="text-white/80">{ayaModel?.latency ? `${ayaModel.latency}ms` : '—'}</b>
-              </span>
-              <span className="rounded-[6px] bg-white/[0.05] px-1.5 py-1">
-                الأدوات <b className="text-white/80">{toolCount}</b>
-              </span>
-            </div>
           </div>
         </aside>
 

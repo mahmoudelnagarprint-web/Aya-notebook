@@ -104,23 +104,14 @@ export function buildProjectTree(
     childrenMap.get(parentId)!.push(node);
   }
 
-  // Recursively assign depths and children.
+  // Recursively assign depths and children (always, so depths stay correct).
   function assignDepths(nodes: ProjectTreeNode[], depth: number): void {
     for (const node of nodes) {
       node.depth = depth;
+      const childNodes = childrenMap.get(node.id) ?? [];
+      node.children = childNodes;
       node.hasChildren = node.children.length > 0;
-      if (node.expanded && node.hasChildren) {
-        const childNodes = childrenMap.get(node.id) ?? [];
-        node.children = childNodes;
-        assignDepths(node.children, depth + 1);
-      } else {
-        // Even when collapsed, we still track children for count aggregation.
-        const childNodes = childrenMap.get(node.id) ?? [];
-        node.children = childNodes;
-        // Don't recurse into children when collapsed for depth assignment
-        // but we still need correct depths for visual representation.
-        // We'll compute depths lazily when expanding.
-      }
+      assignDepths(node.children, depth + 1);
     }
   }
 

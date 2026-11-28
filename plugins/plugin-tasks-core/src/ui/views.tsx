@@ -244,8 +244,8 @@ export function ProjectView({ projectId, onAddTask }: ViewProps & { projectId: s
           <Icon name="folderOpen" size={15} className="text-slate-500" />
           <span className="text-[12px] text-slate-600 dark:text-slate-300">
             {language === 'ar'
-              ? `${descendantIds.length} مشروع فرعي · ${allRelatedProjectIds.size} مشروعในมุมมอง`
-              : `${descendantIds.length} subproject(s) · ${allRelatedProjectIds.size} project(s) in view`}
+              ? `يشمل ${descendantIds.length === 1 ? 'مشروع فرعي واحد' : descendantIds.length === 2 ? 'مشروعان فرعيان' : `${descendantIds.length} مشاريع فرعية`} • إجمالي ${allTasks.length} مهام`
+              : `Includes ${descendantIds.length} subproject(s) • ${allTasks.length} tasks total`}
           </span>
         </div>
       ) : null}
@@ -278,7 +278,30 @@ export function ProjectView({ projectId, onAddTask }: ViewProps & { projectId: s
       {done.length > 0 ? (
         <div>
           <p className="mb-1.5 px-1 text-[11px] font-bold uppercase tracking-wide text-slate-400">{language === 'ar' ? 'المنجز' : 'Completed'}</p>
-          <TaskList tasks={done} emptyTitle="" onOpen={setSelected} compact />
+          <TaskList
+            tasks={done}
+            emptyTitle=""
+            onOpen={setSelected}
+            compact
+            renderSubprojectBadge={(task) => {
+              if (task.projectId !== projectId && allRelatedProjectIds.has(task.projectId)) {
+                const subproject = projectById.get(task.projectId);
+                if (subproject) {
+                  return (
+                    <Pill
+                      key={`subproject-${task.projectId}`}
+                      tone={subproject.color === '#dc4c3e' ? 'rose' : 'blue'}
+                      className="ml-2"
+                    >
+                      <span className="inline-block h-1.5 w-1.5 rounded-full mr-1" style={{ background: subproject.color }} />
+                      {subproject.name}
+                    </Pill>
+                  );
+                }
+              }
+              return null;
+            }}
+          />
         </div>
       ) : null}
       <TaskDetail taskId={selected} onClose={() => setSelected(null)} />

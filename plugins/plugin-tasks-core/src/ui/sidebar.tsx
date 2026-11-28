@@ -28,6 +28,8 @@ export function SidebarProjectRow({
   expanded: boolean;
   depth: number;
 }) {
+  const language = useLanguage();
+  const isNested = depth > 0;
   return (
     <div className="flex items-center">
       {/* Expand/collapse chevron for parent projects with children */}
@@ -38,14 +40,11 @@ export function SidebarProjectRow({
             event.stopPropagation();
             onToggleExpand?.(project.id);
           }}
-          aria-label={expanded ? 'طي المشروع' : 'توسيع المشروع'}
-          className={cn(
-            'flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] text-white/40 transition-colors',
-            expanded ? 'rotate-0' : '-rotate-90',
-            'hover:bg-white/10 hover:text-white',
-          )}
+          title={expanded ? 'طي المشاريع الفرعية' : 'فتح المشاريع الفرعية'}
+          aria-label={expanded ? 'طي المشاريع الفرعية' : 'فتح المشاريع الفرعية'}
+          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] text-white/90 transition-colors hover:bg-white/10 hover:text-white font-bold"
         >
-          <Icon name="chevron" size={12} />
+          {expanded ? '▾' : language === 'ar' ? '◂' : '▸'}
         </button>
       ) : (
         <span className="flex h-5 w-5 shrink-0" />
@@ -56,15 +55,23 @@ export function SidebarProjectRow({
         type="button"
         onClick={onClick}
         className={cn(
-          'group flex h-8 w-full items-center gap-2 rounded-[7px] px-2 text-[12.5px] transition-colors',
-          active ? 'bg-[#1e78ff] font-semibold text-white shadow-[0_6px_16px_-10px_rgba(30,120,255,.9)]' : 'text-slate-300/90 hover:bg-white/10 hover:text-white',
+          'group flex w-full items-center gap-2 rounded-[7px] px-2 transition-colors',
+          isNested ? 'py-1.5 text-[13px]' : 'h-8 text-[12.5px]',
+          active
+            ? 'bg-[#1e78ff] font-semibold text-white shadow-[0_6px_16px_-10px_rgba(30,120,255,.9)]'
+            : isNested
+              ? 'text-slate-300/80 hover:bg-white/[0.06] hover:text-white'
+              : 'text-slate-300/90 hover:bg-white/10 hover:text-white',
         )}
         style={{ marginInlineStart: depth > 0 ? `${depth * 16}px` : undefined }}
       >
+        {isNested ? (
+          <span className="h-px w-2.5 shrink-0 bg-slate-400/40" aria-hidden="true" />
+        ) : null}
         <span
           className={cn(
-            'h-2 w-2 shrink-0 rounded-full ring-2 ring-white/10',
-            depth > 0 && 'ring-white/5', // Softer ring for nested projects
+            'h-2 w-2 shrink-0 rounded-full ring-2',
+            isNested ? 'ring-white/5' : 'ring-white/10',
           )}
           style={{ background: active ? '#ffffff' : project.color }}
         />
