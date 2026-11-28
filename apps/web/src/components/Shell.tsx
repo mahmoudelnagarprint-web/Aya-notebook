@@ -12,6 +12,7 @@ import { useSyncState } from '../app/sync';
 import { routeTitle } from '../app/route';
 import { useRuntime, runtimeStore } from '../app/runtime';
 import { CommandPalette } from './CommandPalette';
+import { ProjectDialog } from './ProjectDialog';
 import { QuickAddWindow } from './QuickAddWindow';
 import { SearchView } from './SearchView';
 import { SettingsPage } from './SettingsPage';
@@ -52,10 +53,9 @@ export function Shell() {
 
   const [ayaUnread, setAyaUnread] = useState(0);
   const [ayaModel, setAyaModel] = useState<{ label: string; latency: number | null } | null>(null);
-  const [addingProject, setAddingProject] = useState(false);
-  const [projectName, setProjectName] = useState('');
   const [today] = useState(() => new Date());
-  const [expandedProjectIds, setExpandedProjectIds] = useState<Set<string>>(new Set());
+  const [collapsedProjectIds, setCollapsedProjectIds] = useState<Set<string>>(new Set());
+  const [projectDialog, setProjectDialog] = useState<{ mode: 'create' | 'edit'; projectId: string | null; parentId: string | null } | null>(null);
 
   const collapsed = settings.sidebarCollapsed;
 
@@ -110,14 +110,12 @@ export function Shell() {
     runtimeStore.navigate({ kind: kind as never, id: id ?? null });
   };
 
+  // Parents start expanded; the chevron collapses them, so subprojects are visible by default.
   const toggleProjectExpand = useCallback((projectId: string) => {
-    setExpandedProjectIds((prev) => {
+    setCollapsedProjectIds((prev) => {
       const next = new Set(prev);
-      if (next.has(projectId)) {
-        next.delete(projectId);
-      } else {
-        next.add(projectId);
-      }
+      if (next.has(projectId)) next.delete(projectId);
+      else next.add(projectId);
       return next;
     });
   }, []);
@@ -306,55 +304,27 @@ export function Shell() {
               <button
                 type="button"
                 aria-label="مشروع جديد"
-                onClick={() => setAddingProject((value) => !value)}
+                title="مشروع جديد"
+                onClick={() => setProjectDialog({ mode: 'create', projectId: null, parentId: null })}
                 className="flex h-5 w-5 items-center justify-center rounded-[5px] text-white/40 hover:bg-white/10 hover:text-white"
               >
                 <Icon name="plus" size={13} />
               </button>
             </div>
 
-            {addingProject ? (
-              <div className="mb-1.5 flex items-center gap-1 rounded-[7px] bg-white/[0.07] p-1">
-                <input
-                  autoFocus
-                  value={projectName}
-                  onChange={(event) => setProjectName(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter' && projectName.trim()) {
-                      void kernel.execute('project.create', { name: projectName.trim() } as never);
-                      setProjectName('');
-                      setAddingProject(false);
-                    }
-                    if (event.key === 'Escape') setAddingProject(false);
-                  }}
-                  placeholder="اسم المشروع…"
-                  className="h-6 min-w-0 flex-1 bg-transparent px-1 text-[11.5px] text-white placeholder:text-white/30 focus:outline-none"
-                />
-                <button
-                  type="button"
-                  aria-label="إضافة"
-                  onClick={() => {
-                    if (!projectName.trim()) return;
-                    void kernel.execute('project.create', { name: projectName.trim() } as never);
-                    setProjectName('');
-                    setAddingProject(false);
-                  }}
-                  className="flex h-5 w-5 items-center justify-center rounded bg-[#1e78ff] text-white"
-                >
-                  <Icon name="check" size={11} strokeWidth={3} />
-                </button>
-              </div>
-            ) : null}
-
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain pe-1 py-1 scrollbar-thin">
               <div className="space-y-0.5">
               {(() => {
+                const expandedProjectIds = new Set(
+                  projects.filter((project) => !collapsedProjectIds.has(project.id)).map((project) => project.id),
+                );
                 const projectTree = buildProjectTree(projects, { expandedByIds: expandedProjectIds });
                 const tasksForCount = tasks.filter((task) => !task.deletedAt);
 
                 function renderProjectNode(node: ReturnType<typeof buildProjectTree>[0]): React.ReactNode {
                   const count = computeProjectTaskCount(node.id, tasksForCount, projects);
                   const isActive = state.route.kind === 'project' && state.route.id === node.id;
+                  const isExpanded = !collapsedProjectIds.has(node.id);
 
                   return (
                     <div key={node.id}>
@@ -364,24 +334,29 @@ export function Shell() {
                         count={count}
                         onClick={() => navigate('project', node.id)}
                         onToggleExpand={toggleProjectExpand}
+                        onAddSubproject={
+                          node.isInbox
+                            ? undefined
+                            : (projectId) => setProjectDialog({ mode: 'create', projectId: null, parentId: projectId })
+                        }
+                        onEdit={(projectId) => setProjectDialog({ mode: 'edit', projectId, parentId: null })}
                         hasChildren={node.hasChildren}
-                        expanded={expandedProjectIds.has(node.id)}
+                        expanded={isExpanded}
                         depth={node.depth}
                       />
-                      {node.hasChildren && expandedProjectIds.has(node.id) ? (
+                      {node.hasChildren && isExpanded ? (
                         <div
                           className="space-y-0.5"
                           style={{
-                            borderInlineStart: '2px solid rgba(148, 163, 184, 0.28)',
-                            marginInlineStart: '14px',
-                            paddingInlineStart: '10px',
+                            paddingInlineStart: '18px',
+                            marginInlineStart: '10px',
+                            borderInlineStart: '2px solid rgba(99, 102, 241, 0.45)',
                           }}
                         >
                           {node.children.map(renderProjectNode)}
                         </div>
                       ) : null}
                     </div>
-
                   );
                 }
 
@@ -464,6 +439,13 @@ export function Shell() {
       />
       <AyaChatDrawer open={state.ayaOpen} onClose={() => runtimeStore.closeAya()} />
       <CommandPalette open={state.paletteOpen} onClose={() => runtimeStore.set({ paletteOpen: false })} />
+      <ProjectDialog
+        open={projectDialog !== null}
+        mode={projectDialog?.mode ?? 'create'}
+        projectId={projectDialog?.projectId ?? null}
+        defaultParentId={projectDialog?.parentId ?? null}
+        onClose={() => setProjectDialog(null)}
+      />
       <HelpModal open={state.helpOpen} onClose={() => runtimeStore.set({ helpOpen: false })} />
 
       <div className="pointer-events-none fixed bottom-4 left-4 z-[60] flex w-[300px] flex-col gap-1.5">

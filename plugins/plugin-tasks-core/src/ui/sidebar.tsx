@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState } from 'react';
 import type { Project, Task } from '@ayatodoist/core-kernel';
 import { useExecute, useLanguage } from '@ayatodoist/plugin-sdk/react';
 import { Icon, cn } from '@ayatodoist/plugin-sdk/ui';
@@ -8,13 +8,19 @@ import {
   type ProjectTreeNode,
 } from './project-tree';
 
-/** Sidebar project row with its colour dot, open-task count, and optional expand/collapse toggle. */
+/**
+ * Sidebar project row: colour dot, aggregated open-task count, an always-visible
+ * expand/collapse toggle for parents, and hover actions to add a subproject or
+ * edit the project (including moving it under another project).
+ */
 export function SidebarProjectRow({
   project,
   active,
   count,
   onClick,
   onToggleExpand,
+  onAddSubproject,
+  onEdit,
   hasChildren,
   expanded,
   depth,
@@ -24,38 +30,44 @@ export function SidebarProjectRow({
   count: number;
   onClick: () => void;
   onToggleExpand?: (projectId: string) => void;
+  onAddSubproject?: (projectId: string) => void;
+  onEdit?: (projectId: string) => void;
   hasChildren: boolean;
   expanded: boolean;
   depth: number;
 }) {
   const language = useLanguage();
   const isNested = depth > 0;
+  const toggleLabel = expanded ? 'طي المشاريع الفرعية' : 'فتح المشاريع الفرعية';
   return (
-    <div className="flex items-center">
-      {/* Expand/collapse chevron for parent projects with children */}
+    <div className="group/project flex items-center gap-0.5">
+      {/* Always-visible expand/collapse toggle for parent projects */}
       {hasChildren ? (
         <button
           type="button"
           onClick={(event) => {
+            event.preventDefault();
             event.stopPropagation();
             onToggleExpand?.(project.id);
           }}
-          title={expanded ? 'طي المشاريع الفرعية' : 'فتح المشاريع الفرعية'}
-          aria-label={expanded ? 'طي المشاريع الفرعية' : 'فتح المشاريع الفرعية'}
-          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] text-white/90 transition-colors hover:bg-white/10 hover:text-white font-bold"
+          title={toggleLabel}
+          aria-label={toggleLabel}
+          aria-expanded={expanded}
+          className="project-row-toggle flex h-5 w-5 min-w-[20px] shrink-0 items-center justify-center rounded-[4px] text-[13px] font-bold leading-none text-slate-200 transition-colors hover:bg-white/10 hover:text-white"
         >
           {expanded ? '▾' : language === 'ar' ? '◂' : '▸'}
         </button>
       ) : (
-        <span className="flex h-5 w-5 shrink-0" />
+        <span className="flex h-5 w-5 min-w-[20px] shrink-0" aria-hidden="true" />
       )}
 
       {/* Project row */}
       <button
         type="button"
         onClick={onClick}
+        title={project.isInbox ? 'الوارد' : project.name}
         className={cn(
-          'group flex w-full items-center gap-2 rounded-[7px] px-2 transition-colors',
+          'flex min-w-0 flex-1 items-center gap-2 rounded-[7px] px-2 transition-colors',
           isNested ? 'py-1.5 text-[13px]' : 'h-8 text-[12.5px]',
           active
             ? 'bg-[#1e78ff] font-semibold text-white shadow-[0_6px_16px_-10px_rgba(30,120,255,.9)]'
@@ -63,10 +75,11 @@ export function SidebarProjectRow({
               ? 'text-slate-300/80 hover:bg-white/[0.06] hover:text-white'
               : 'text-slate-300/90 hover:bg-white/10 hover:text-white',
         )}
-        style={{ marginInlineStart: depth > 0 ? `${depth * 16}px` : undefined }}
       >
         {isNested ? (
-          <span className="h-px w-2.5 shrink-0 bg-slate-400/40" aria-hidden="true" />
+          <span className="shrink-0 text-[11px] leading-none text-indigo-300/70" aria-hidden="true">
+            ↳
+          </span>
         ) : null}
         <span
           className={cn(
@@ -80,6 +93,40 @@ export function SidebarProjectRow({
           <span className={cn('text-[10.5px] tabular-nums', active ? 'text-white/80' : 'text-slate-400/80')}>{count}</span>
         ) : null}
       </button>
+
+      {/* Hover actions: add subproject / edit (move under another project) */}
+      <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/project:opacity-100">
+        {onAddSubproject ? (
+          <button
+            type="button"
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              onAddSubproject(project.id);
+            }}
+            title="إضافة مشروع فرعي"
+            aria-label={`إضافة مشروع فرعي داخل ${project.name}`}
+            className="flex h-5 w-5 items-center justify-center rounded-[4px] text-slate-300 hover:bg-white/10 hover:text-white"
+          >
+            <Icon name="plus" size={11} strokeWidth={2.6} />
+          </button>
+        ) : null}
+        {onEdit ? (
+          <button
+            type="button"
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              onEdit(project.id);
+            }}
+            title="تعديل المشروع"
+            aria-label={`تعديل ${project.name}`}
+            className="flex h-5 w-5 items-center justify-center rounded-[4px] text-[11px] leading-none text-slate-300 hover:bg-white/10 hover:text-white"
+          >
+            ✎
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 }

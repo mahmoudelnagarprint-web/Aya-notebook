@@ -32,34 +32,21 @@ export function buildProjectTree(
     projectMap.set(project.id, project);
   }
 
-  // Detect circular references: for each project, follow parent links up to a limit.
-  const visited = new Set<string>();
-  const ancestors = new Map<string, Set<string>>();
-
-  function getAncestors(projectId: string): Set<string> {
-    if (ancestors.has(projectId)) return ancestors.get(projectId)!;
-    const result = new Set<string>();
-    const stack = [projectId];
+  /**
+   * True only when following `parentId` links from `projectId` loops back onto
+   * itself. A healthy chain (child → … → root → null) is not circular, so the
+   * project must stay attached to its parent.
+   */
+  function isCircular(projectId: string): boolean {
     const seen = new Set<string>();
-    while (stack.length > 0) {
-      const current = stack.pop()!;
-      if (seen.has(current)) {
-        // Circular reference detected — mark all as root candidates.
-        result.clear();
-        result.add('__circular__');
-        break;
-      }
+    let current: string | null = projectId;
+    while (current) {
+      if (seen.has(current)) return true;
       seen.add(current);
       const project = projectMap.get(current);
-      if (!project || !project.parentId) {
-        for (const id of seen) result.add(id);
-        break;
-      }
-      if (current !== projectId) result.add(current);
-      stack.push(project.parentId);
+      current = project?.parentId ?? null;
     }
-    ancestors.set(projectId, result);
-    return result;
+    return false;
   }
 
   // Build tree: assign each project to its parent (if parent exists and no cycle).
@@ -75,24 +62,27 @@ export function buildProjectTree(
       expanded: expandedByIds.has(project.id),
     };
 
-    const parentId = project.parentId;
+    const parentId = project.parentId ? String(project.parentId) : null;
     if (!parentId) {
       // No parent → root.
       roots.push(node);
       continue;
     }
 
-    const parent = projectMap.get(parentId);
-    if (!parent) {
+    if (parentId === project.id) {
+      // A project cannot be its own parent.
+      roots.push(node);
+      continue;
+    }
+
+    if (!projectMap.has(parentId)) {
       // Parent does not exist → treat as root (flat project fallback).
       roots.push(node);
       continue;
     }
 
-    // Check for circular references.
-    const ancestorSet = getAncestors(project.id);
-    if (ancestorSet.has('__circular__') || ancestorSet.has(project.id)) {
-      // Circular reference — treat as root.
+    if (isCircular(project.id)) {
+      // Circular reference — treat as root so the tree never loops.
       roots.push(node);
       continue;
     }

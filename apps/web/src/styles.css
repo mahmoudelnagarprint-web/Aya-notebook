@@ -278,6 +278,21 @@ html.dark .nlp-pill[data-nlp-type='recurrence'] {
   transition: width var(--animation-shorter) var(--td-ease), transform var(--animation-shorter) var(--td-ease);
 }
 
+/*
+ * Sidebar project tree: nothing in the shell may squeeze, fade or hide the
+ * expand/collapse toggle, so its box is pinned here as well as in Tailwind.
+ */
+.app-sidebar .project-row-toggle {
+  flex: 0 0 auto;
+  min-width: 20px;
+  min-height: 20px;
+  opacity: 1;
+  visibility: visible;
+}
+.app-sidebar .project-row-toggle:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
 /* slim scrollbar for the sidebar project tree (dark navy panel) */
 .scrollbar-thin {
   scrollbar-width: thin;

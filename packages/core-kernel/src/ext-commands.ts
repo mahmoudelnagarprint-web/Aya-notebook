@@ -345,6 +345,57 @@ export const EXTRA_COMMANDS: CommandDefinition[] = [
     },
   },
   {
+    name: 'project.update',
+    kind: 'mutation',
+    category: 'projects',
+    title: 'Update a project',
+    titleAr: 'تعديل مشروع',
+    description: 'Renames a project, re-colours it, or moves it under another project (parentId).',
+    input: z.object({
+      id: z.string().min(1),
+      name: z.string().min(1).optional(),
+      color: z.string().optional(),
+      parentId: z.string().nullable().optional(),
+      orderKey: z.string().optional(),
+      isFavorite: z.boolean().optional(),
+      isArchived: z.boolean().optional(),
+      layout: z.enum(['list', 'board', 'table', 'calendar']).optional(),
+    }),
+    handler: (input: any, ctx: CommandContext) => {
+      const current = ctx.store.get('projects', input.id);
+      if (!current) throw new Error(`Project not found: ${input.id}`);
+
+      let parentId = input.parentId === undefined ? (current.parentId ?? null) : input.parentId;
+      // A project can never be nested inside itself or one of its own descendants.
+      if (parentId) {
+        const seen = new Set<string>();
+        let cursor: string | null = parentId;
+        while (cursor && !seen.has(cursor)) {
+          if (cursor === current.id) {
+            parentId = null;
+            break;
+          }
+          seen.add(cursor);
+          cursor = (ctx.store.get('projects', cursor)?.parentId ?? null) as string | null;
+        }
+      }
+
+      const project = ProjectSchema.parse({
+        ...current,
+        name: input.name ?? current.name,
+        color: input.color ?? current.color,
+        parentId,
+        orderKey: input.orderKey ?? current.orderKey,
+        isFavorite: input.isFavorite ?? current.isFavorite,
+        isArchived: input.isArchived ?? current.isArchived,
+        layout: input.layout ?? current.layout,
+        updatedAt: ctx.now(),
+      });
+      ctx.store.upsert('projects', project);
+      return project;
+    },
+  },
+  {
     name: 'label.list',
     kind: 'query',
     category: 'labels',
