@@ -200,10 +200,29 @@ export function UpcomingView({ onAddTask }: ViewProps) {
   );
 }
 
-export function ProjectView({ projectId, onAddTask }: ViewProps & { projectId: string }) {
+/**
+ * Project page.
+ *
+ * A parent project shows three clearly separated layers:
+ *  1. subproject folder cards (each opens its own standalone page),
+ *  2. the parent's own direct tasks,
+ *  3. the descendant tasks, grouped per subproject behind one toggle,
+ * so a subproject's notes never read as plain tasks of the parent.
+ */
+export function ProjectView({
+  projectId,
+  onAddTask,
+  onOpenProject,
+  onAddSubproject,
+}: ViewProps & {
+  projectId: string;
+  onOpenProject?: (projectId: string) => void;
+  onAddSubproject?: (parentId: string) => void;
+}) {
   const kernel = useKernel();
   useKernelVersion();
   const language = useLanguage();
+  const ar = language === 'ar';
   const projects = useProjects();
   const project = findProjectById(projects, projectId);
 
@@ -219,8 +238,14 @@ export function ProjectView({ projectId, onAddTask }: ViewProps & { projectId: s
   [kernel, allRelatedProjectIds]);
 
   const [selected, setSelected] = useState<string | null>(null);
+  // Descendant tasks stay folded away by default so the parent list is only its own work.
+  const [showSubprojectTasks, setShowSubprojectTasks] = useState(false);
+  const [collapsedGroupIds, setCollapsedGroupIds] = useState<Set<string>>(new Set());
+
   const open = allTasks.filter((task) => !task.isCompleted);
   const done = allTasks.filter((task) => task.isCompleted);
+  const ownOpenTasks = open.filter((task) => task.projectId === projectId);
+  const subprojectOpenTasks = open.filter((task) => task.projectId !== projectId);
 
   // Build a map of project ID to project for quick lookup when rendering subproject badges
   const projectById = useMemo(() => {
@@ -228,6 +253,44 @@ export function ProjectView({ projectId, onAddTask }: ViewProps & { projectId: s
     for (const p of projects) map.set(p.id, p);
     return map;
   }, [projects]);
+
+  // Direct subprojects of the open project (self-reference guarded).
+  const childProjects = useMemo(
+    () => projects.filter((candidate) => candidate.parentId === projectId && candidate.id !== projectId),
+    [projects, projectId],
+  );
+
+  // Each card owns its whole subtree, so nested subprojects stay under their top folder.
+  const childCards = useMemo(
+    () =>
+      childProjects.map((child) => {
+        const ids = new Set([child.id, ...collectDescendantProjectIds(child.id, projects)]);
+        const tasks = subprojectOpenTasks.filter((task) => ids.has(task.projectId));
+        return { project: child, tasks, openCount: tasks.length };
+      }),
+    [childProjects, subprojectOpenTasks, projects],
+  );
+
+  const toggleGroup = (childId: string) => {
+    setCollapsedGroupIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(childId)) next.delete(childId);
+      else next.add(childId);
+      return next;
+    });
+  };
+
+  const subprojectBadge = (task: Task) => {
+    if (task.projectId === projectId) return null;
+    const subproject = projectById.get(task.projectId);
+    if (!subproject) return null;
+    return (
+      <Pill key={`subproject-${task.id}`} tone={subproject.color === '#dc4c3e' ? 'rose' : 'blue'} className="ms-2">
+        <span className="inline-block h-1.5 w-1.5 rounded-full" style={{ background: subproject.color }} />
+        {subproject.name}
+      </Pill>
+    );
+  };
 
   return (
     <ViewShell
@@ -237,44 +300,164 @@ export function ProjectView({ projectId, onAddTask }: ViewProps & { projectId: s
       tone="cyan"
       count={open.length}
       onAddTask={onAddTask}
+      aside={
+        onAddSubproject ? (
+          <Button variant="soft" icon="plus" onClick={() => onAddSubproject(projectId)}>
+            {ar ? 'مشروع فرعي' : 'Subproject'}
+          </Button>
+        ) : undefined
+      }
     >
-      {/* Subproject info header when viewing a parent with descendants */}
+      {/* Subproject summary when viewing a parent with descendants */}
       {descendantIds.length > 0 ? (
-        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-[10px] border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800/50">
-          <Icon name="folderOpen" size={15} className="text-slate-500" />
+        <div className="flex flex-wrap items-center gap-2 rounded-[10px] border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800/50">
+          <Icon name="folder" size={15} className="text-slate-500" />
           <span className="text-[12px] text-slate-600 dark:text-slate-300">
-            {language === 'ar'
+            {ar
               ? `يشمل ${descendantIds.length === 1 ? 'مشروع فرعي واحد' : descendantIds.length === 2 ? 'مشروعان فرعيان' : `${descendantIds.length} مشاريع فرعية`} • إجمالي ${allTasks.length} مهام`
               : `Includes ${descendantIds.length} subproject(s) • ${allTasks.length} tasks total`}
           </span>
         </div>
       ) : null}
 
-      <TaskList
-        tasks={open}
-        emptyTitle={language === 'ar' ? 'لا مهام في هذا المشروع' : 'No tasks in this project'}
-        onOpen={setSelected}
-        onAddTask={onAddTask}
-        renderSubprojectBadge={(task) => {
-          // Show subproject badge if the task belongs to a descendant project (not the direct parent)
-          if (task.projectId !== projectId && allRelatedProjectIds.has(task.projectId)) {
-            const subproject = projectById.get(task.projectId);
-            if (subproject) {
-              return (
-                <Pill
-                  key={`subproject-${task.projectId}`}
-                  tone={subproject.color === '#dc4c3e' ? 'rose' : 'blue'}
-                  className="ml-2"
+      {/* Subproject folder cards */}
+      {childCards.length > 0 ? (
+        <section className="rounded-[14px] border border-[#e2e8f0] bg-white p-3 shadow-[0_1px_2px_rgba(15,23,42,.04)] dark:border-slate-800 dark:bg-slate-900">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 text-[12px] font-bold text-slate-700 dark:text-slate-200">
+              <Icon name="folder" size={14} className="text-[#1e78ff]" />
+              {ar ? 'المشاريع الفرعية' : 'Subprojects'}
+              <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-slate-100 px-1.5 text-[10px] font-bold text-slate-500 dark:bg-slate-800 dark:text-slate-300">
+                {childCards.length}
+              </span>
+            </span>
+            <span className="text-[10.5px] text-slate-400">{ar ? 'كل مشروع يحتفظ بمهامه الخاصة' : 'Each folder keeps its own tasks'}</span>
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
+            {childCards.map(({ project: child, openCount }) => (
+              <button
+                key={child.id}
+                type="button"
+                onClick={() => onOpenProject?.(child.id)}
+                title={ar ? `فتح ${child.name}` : `Open ${child.name}`}
+                className="group/folder flex items-center gap-2.5 rounded-[10px] border border-[#e2e8f0] bg-white px-2.5 py-2 text-right transition-all hover:border-[#1e78ff]/50 hover:bg-[#f7faff] hover:shadow-[0_10px_24px_-20px_rgba(15,23,42,.6)] dark:border-slate-800 dark:bg-slate-900 dark:hover:border-[#1e78ff]/50 dark:hover:bg-slate-800/60"
+              >
+                <span
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px]"
+                  style={{ background: `${child.color}1f`, color: child.color }}
                 >
-                  <span className="inline-block h-1.5 w-1.5 rounded-full mr-1" style={{ background: subproject.color }} />
-                  {subproject.name}
-                </Pill>
-              );
-            }
+                  <Icon name="folder" size={16} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[12.5px] font-semibold text-slate-700 dark:text-slate-100">{child.name}</span>
+                  <span className="mt-0.5 flex items-center gap-1 text-[10.5px] text-slate-400">
+                    <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: child.color }} />
+                    {openCount > 0 ? (ar ? `${openCount} مهام` : `${openCount} open`) : ar ? 'لا مهام' : 'No tasks'}
+                  </span>
+                </span>
+                <Icon name="chevronRight" size={14} className="flip-icon shrink-0 text-slate-300 transition-colors group-hover/folder:text-[#1e78ff]" />
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {/* The parent's own tasks, never mixed with subproject work */}
+      <div>
+        <div className="mb-1.5 flex items-center justify-between gap-2 px-1">
+          <p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">{ar ? 'مهام المشروع' : 'Project tasks'}</p>
+          {childCards.length > 0 ? <span className="text-[10.5px] text-slate-400">{ar ? 'مهام هذا المشروع فقط' : 'This project only'}</span> : null}
+        </div>
+        <TaskList
+          tasks={ownOpenTasks}
+          emptyTitle={ar ? 'لا مهام في هذا المشروع' : 'No tasks in this project'}
+          emptyBody={
+            childCards.length > 0
+              ? ar
+                ? 'مهام المشاريع الفرعية في قسم منفصل بالأسفل.'
+                : 'Subproject tasks live in their own section below.'
+              : undefined
           }
-          return null;
-        }}
-      />
+          onOpen={setSelected}
+          onAddTask={onAddTask}
+        />
+      </div>
+
+      {/* Descendant tasks: folded away behind one pill, then grouped per subproject */}
+      {subprojectOpenTasks.length > 0 ? (
+        <div className="overflow-hidden rounded-[12px] border border-[#e2e8f0] bg-white dark:border-slate-800 dark:bg-slate-900">
+          <button
+            type="button"
+            onClick={() => setShowSubprojectTasks((value) => !value)}
+            aria-expanded={showSubprojectTasks}
+            className="flex w-full items-center justify-between gap-2 px-3 py-2 text-[12px] font-semibold text-slate-600 transition-colors hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-800/60"
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px] bg-[#eef4ff] text-[#1e78ff] dark:bg-slate-800">
+                <Icon name="folder" size={12} />
+              </span>
+              <span className="truncate">
+                {showSubprojectTasks
+                  ? ar ? 'إخفاء مهام المشاريع الفرعية' : 'Hide subproject tasks'
+                  : ar ? 'عرض مهام المشاريع الفرعية' : 'Show subproject tasks'}
+              </span>
+              <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-slate-100 px-1.5 text-[10px] font-bold text-slate-500 dark:bg-slate-800 dark:text-slate-300">
+                {subprojectOpenTasks.length}
+              </span>
+            </span>
+            <Icon
+              name="chevronRight"
+              size={14}
+              className={cn('shrink-0 text-slate-400 transition-transform', showSubprojectTasks ? '-rotate-90' : 'rotate-90')}
+            />
+          </button>
+
+          {showSubprojectTasks ? (
+            <div className="space-y-3 border-t border-[#eef2f7] p-3 dark:border-slate-800">
+              {childCards
+                .filter((card) => card.tasks.length > 0)
+                .map(({ project: child, tasks, openCount }) => {
+                  const collapsedGroup = collapsedGroupIds.has(child.id);
+                  return (
+                    <div key={child.id}>
+                      <div className="mb-1.5 flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => toggleGroup(child.id)}
+                          aria-expanded={!collapsedGroup}
+                          className="flex min-w-0 items-center gap-1.5 rounded-[6px] px-1 py-0.5 text-[11.5px] font-bold text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-800/60"
+                        >
+                          <Icon
+                            name="chevronRight"
+                            size={12}
+                            className={cn('shrink-0 text-slate-400 transition-transform', collapsedGroup ? '' : '-rotate-90')}
+                          />
+                          <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: child.color }} />
+                          <span className="truncate">{child.name}</span>
+                          <span className="text-slate-400">({openCount})</span>
+                        </button>
+                        {onOpenProject ? (
+                          <button
+                            type="button"
+                            onClick={() => onOpenProject(child.id)}
+                            className="flex shrink-0 items-center gap-1 rounded-[6px] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#1e78ff] hover:bg-[#eef4ff] dark:hover:bg-slate-800"
+                          >
+                            <Icon name="external" size={11} className="flip-icon" />
+                            {ar ? 'فتح' : 'Open'}
+                          </button>
+                        ) : null}
+                      </div>
+                      {collapsedGroup ? null : (
+                        <TaskList tasks={tasks} emptyTitle="" onOpen={setSelected} compact />
+                      )}
+                    </div>
+                  );
+                })}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
       {done.length > 0 ? (
         <div>
           <p className="mb-1.5 px-1 text-[11px] font-bold uppercase tracking-wide text-slate-400">{language === 'ar' ? 'المنجز' : 'Completed'}</p>
@@ -283,24 +466,7 @@ export function ProjectView({ projectId, onAddTask }: ViewProps & { projectId: s
             emptyTitle=""
             onOpen={setSelected}
             compact
-            renderSubprojectBadge={(task) => {
-              if (task.projectId !== projectId && allRelatedProjectIds.has(task.projectId)) {
-                const subproject = projectById.get(task.projectId);
-                if (subproject) {
-                  return (
-                    <Pill
-                      key={`subproject-${task.projectId}`}
-                      tone={subproject.color === '#dc4c3e' ? 'rose' : 'blue'}
-                      className="ml-2"
-                    >
-                      <span className="inline-block h-1.5 w-1.5 rounded-full mr-1" style={{ background: subproject.color }} />
-                      {subproject.name}
-                    </Pill>
-                  );
-                }
-              }
-              return null;
-            }}
+            renderSubprojectBadge={subprojectBadge}
           />
         </div>
       ) : null}
@@ -361,4 +527,4 @@ function findProjectById(projects: Array<{ id: string | number | null | undefine
     if (project && String(project.id) === target) return project as { id: string; name?: string | null };
   }
   return null;
-}
+}

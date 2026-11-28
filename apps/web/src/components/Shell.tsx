@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useCallback, useState } from 'react';
-import { useKernel, useKernelVersion, useLabels, useProjects, useSections, useSettings, useTasks, useToolCount } from '@ayatodoist/plugin-sdk/react';
+import { useKernel, useKernelVersion, useLabels, useProjects, useSections, useSettings, useTasks } from '@ayatodoist/plugin-sdk/react';
 import { useLanguage } from '@ayatodoist/plugin-sdk/react';
 import { Button, Icon, KpiCard, Pill, TextField, cn } from '@ayatodoist/plugin-sdk/ui';
 import { CompletedView, InboxView, LabelView, ProjectView, SidebarProjectRow, TaskResultsView, TodayView, UpcomingView, useTaskBuckets, buildProjectTree, computeProjectTaskCount } from '@ayatodoist/plugin-tasks-core/ui';
@@ -48,7 +48,6 @@ export function Shell() {
   const labels = useLabels();
   const sections = useSections();
   const buckets = useTaskBuckets();
-  const toolCount = useToolCount();
   const sync = useSyncState();
 
   const [ayaUnread, setAyaUnread] = useState(0);
@@ -162,7 +161,14 @@ export function Shell() {
       case 'completed':
         return <CompletedView />;
       case 'project':
-        return <ProjectView projectId={state.route.id ?? projects.find((project) => project.isInbox)?.id ?? '__inbox'} onAddTask={openTask} />;
+        return (
+          <ProjectView
+            projectId={state.route.id ?? projects.find((project) => project.isInbox)?.id ?? '__inbox'}
+            onAddTask={openTask}
+            onOpenProject={(projectId) => navigate('project', projectId)}
+            onAddSubproject={(parentId) => setProjectDialog({ mode: 'create', projectId: null, parentId })}
+          />
+        );
       case 'label':
         return <LabelView labelName={state.route.id ?? ''} />;
       case 'filter':
@@ -182,25 +188,45 @@ export function Shell() {
 
   const dateLabel = new Intl.DateTimeFormat('ar', { weekday: 'long', day: 'numeric', month: 'long' }).format(today);
 
-  const navButton = (item: NavItem, active: boolean, onClick: () => void, badge?: number) => (
+  const navBadgeCount: Record<string, number> = {
+    inbox: buckets.inbox.length,
+    today: buckets.today.length,
+    upcoming: buckets.upcoming.length,
+    aya: ayaUnread,
+  };
+
+  /** Compact sidebar cell: icon above label, count badge in the corner. */
+  const navCell = (item: NavItem, active: boolean, onClick: () => void, badge?: number) => (
     <button
       key={item.kind}
       type="button"
       onClick={onClick}
+      title={item.label}
+      aria-label={item.label}
       className={cn(
-        'group flex w-full items-center gap-0.5 rounded-[8px] px-2.5 py-1.5 text-[12.5px] transition-colors',
-        active ? 'bg-[#1e78ff] font-semibold text-white shadow-[0_8px_18px_-12px_rgba(30,120,255,.95)]' : 'text-slate-300/90 hover:bg-white/10 hover:text-white',
+        'relative flex flex-col items-center justify-center gap-0.5 rounded-[7px] px-1 py-1.5 text-[10.5px] leading-none transition-colors',
+        active
+          ? 'bg-[#1e78ff] font-semibold text-white shadow-[0_8px_18px_-12px_rgba(30,120,255,.95)]'
+          : 'text-slate-300/90 hover:bg-white/10 hover:text-white',
       )}
     >
-      <span className={cn('flex h-6 w-6 items-center justify-center rounded-[6px]', active ? 'bg-white/20 text-white' : 'bg-white/[0.06] text-slate-300 group-hover:text-white')}>
-        <Icon name={item.icon} size={14} />
-      </span>
-      <span className="flex-1 truncate text-left">{item.label}</span>
+      <Icon name={item.icon} size={14} />
+      <span className="max-w-full truncate">{item.label}</span>
       {badge ? (
-        <span className={cn('inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[10px] font-bold', active ? 'bg-white/25 text-white' : 'bg-rose-500 text-white')}>{badge}</span>
+        <span
+          className={cn(
+            'absolute -top-1 -end-1 inline-flex h-[15px] min-w-[15px] items-center justify-center rounded-full px-1 text-[9px] font-bold',
+            active ? 'bg-white/25 text-white' : 'bg-rose-500 text-white',
+          )}
+        >
+          {badge}
+        </span>
       ) : null}
     </button>
   );
+
+  // The inbox already lives in the smart-views row, so it is not repeated in the tree.
+  const treeProjects = projects.filter((project) => !project.isInbox && project.id !== 'inbox');
 
   return (
     <div dir="rtl" className="flex h-screen flex-col overflow-hidden bg-[#f2f5fa] text-slate-800 dark:bg-slate-950 dark:text-slate-100">
@@ -282,25 +308,40 @@ export function Shell() {
             collapsed ? 'w-0' : 'w-[240px]',
           )}
         >
-          <div className="flex shrink-0 flex-col gap-1 px-3 pb-1 pt-2">
+          {/* compact brand row */}
+          <div className="flex shrink-0 items-center gap-1.5 px-2.5 py-1.5">
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px] bg-gradient-to-br from-[#1e78ff] to-[#7c3aed]">
+              <Icon name="check" size={13} strokeWidth={3} />
+            </span>
+            <span className="min-w-0 flex-1 truncate text-[12px] font-extrabold tracking-tight text-white">__AYAtodoist</span>
+            <span className="flex shrink-0 items-center gap-1 text-[9px] font-semibold text-emerald-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              متصلة
+            </span>
+          </div>
+
+          {/* compact primary action */}
+          <div className="shrink-0 px-2.5 pb-1">
             <button
               type="button"
               onClick={openTask}
-              className="flex items-center justify-center gap-1.5 rounded-[8px] bg-[#1e78ff] py-1.5 text-sm font-bold text-white shadow-[0_10px_22px_-14px_rgba(30,120,255,1)] transition-colors hover:bg-[#1668e3]"
+              className="flex w-full items-center justify-center gap-1.5 rounded-[8px] bg-[#1e78ff] py-1.5 text-xs font-bold text-white shadow-[0_10px_22px_-14px_rgba(30,120,255,1)] transition-colors hover:bg-[#1668e3]"
             >
-              <Icon name="plus" size={15} strokeWidth={2.4} />
+              <Icon name="plus" size={13} strokeWidth={2.4} />
               إضافة مهمة
-              <kbd className="ml-1 rounded bg-black/20 px-1 text-[9px] font-semibold text-white/70">Q</kbd>
+              <kbd className="rounded bg-black/20 px-1 text-[9px] font-semibold text-white/70">Q</kbd>
             </button>
-
-            <div className="flex flex-col gap-0.5">
-              {NAV.map((item) => navButton(item, state.route.kind === item.kind, () => navigate(item.kind)))}
-            </div>
           </div>
 
-          <div className="flex min-h-0 flex-1 flex-col px-3">
-            <div className="mb-1 flex shrink-0 items-center justify-between px-1">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-white/35">مشاريعي</span>
+          {/* smart views: one compact three-column row */}
+          <div className="grid shrink-0 grid-cols-3 gap-1 px-2.5 pb-1">
+            {NAV.map((item) => navCell(item, state.route.kind === item.kind, () => navigate(item.kind), navBadgeCount[item.kind]))}
+          </div>
+
+          {/* projects: the tallest zone of the sidebar */}
+          <div className="flex min-h-0 flex-1 flex-col px-2.5">
+            <div className="flex shrink-0 items-center justify-between px-1 py-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-white/35">المشاريع</span>
               <button
                 type="button"
                 aria-label="مشروع جديد"
@@ -312,98 +353,85 @@ export function Shell() {
               </button>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain pe-1 py-1 scrollbar-thin">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pe-1 py-1 scrollbar-thin">
               <div className="space-y-0.5">
-              {(() => {
-                const expandedProjectIds = new Set(
-                  projects.filter((project) => !collapsedProjectIds.has(project.id)).map((project) => project.id),
-                );
-                const projectTree = buildProjectTree(projects, { expandedByIds: expandedProjectIds });
-                const tasksForCount = tasks.filter((task) => !task.deletedAt);
-
-                function renderProjectNode(node: ReturnType<typeof buildProjectTree>[0]): React.ReactNode {
-                  const count = computeProjectTaskCount(node.id, tasksForCount, projects);
-                  const isActive = state.route.kind === 'project' && state.route.id === node.id;
-                  const isExpanded = !collapsedProjectIds.has(node.id);
-
-                  return (
-                    <div key={node.id}>
-                      <SidebarProjectRow
-                        project={node}
-                        active={isActive}
-                        count={count}
-                        onClick={() => navigate('project', node.id)}
-                        onToggleExpand={toggleProjectExpand}
-                        onAddSubproject={
-                          node.isInbox
-                            ? undefined
-                            : (projectId) => setProjectDialog({ mode: 'create', projectId: null, parentId: projectId })
-                        }
-                        onEdit={(projectId) => setProjectDialog({ mode: 'edit', projectId, parentId: null })}
-                        hasChildren={node.hasChildren}
-                        expanded={isExpanded}
-                        depth={node.depth}
-                      />
-                      {node.hasChildren && isExpanded ? (
-                        <div
-                          className="space-y-0.5"
-                          style={{
-                            paddingInlineStart: '18px',
-                            marginInlineStart: '10px',
-                            borderInlineStart: '2px solid rgba(99, 102, 241, 0.45)',
-                          }}
-                        >
-                          {node.children.map(renderProjectNode)}
-                        </div>
-                      ) : null}
-                    </div>
+                {(() => {
+                  const expandedProjectIds = new Set(
+                    treeProjects.filter((project) => !collapsedProjectIds.has(project.id)).map((project) => project.id),
                   );
-                }
+                  const projectTree = buildProjectTree(treeProjects, { expandedByIds: expandedProjectIds });
+                  const tasksForCount = tasks.filter((task) => !task.deletedAt);
 
-                if (projectTree.length === 0) {
-                  return <p className="px-2 py-1 text-[11px] text-white/30">لا مشاريع بعد</p>;
-                }
+                  function renderProjectNode(node: ReturnType<typeof buildProjectTree>[0]): React.ReactNode {
+                    const count = computeProjectTaskCount(node.id, tasksForCount, projects);
+                    const isActive = state.route.kind === 'project' && state.route.id === node.id;
+                    const isExpanded = !collapsedProjectIds.has(node.id);
 
-                return projectTree.map(renderProjectNode);
-              })()}
+                    return (
+                      <div key={node.id}>
+                        <SidebarProjectRow
+                          project={node}
+                          active={isActive}
+                          count={count}
+                          onClick={() => navigate('project', node.id)}
+                          onToggleExpand={toggleProjectExpand}
+                          onAddSubproject={
+                            node.isInbox
+                              ? undefined
+                              : (projectId) => setProjectDialog({ mode: 'create', projectId: null, parentId: projectId })
+                          }
+                          onEdit={(projectId) => setProjectDialog({ mode: 'edit', projectId, parentId: null })}
+                          hasChildren={node.hasChildren}
+                          expanded={isExpanded}
+                          depth={node.depth}
+                        />
+                        {node.hasChildren && isExpanded ? (
+                          <div
+                            className="space-y-0.5"
+                            style={{
+                              paddingInlineStart: '18px',
+                              marginInlineStart: '10px',
+                              borderInlineStart: '2px solid rgba(99, 102, 241, 0.45)',
+                            }}
+                          >
+                            {node.children.map(renderProjectNode)}
+                          </div>
+                        ) : null}
+                      </div>
+                    );
+                  }
+
+                  if (projectTree.length === 0) {
+                    return <p className="px-2 py-1 text-[11px] text-white/30">لا مشاريع بعد</p>;
+                  }
+
+                  return projectTree.map(renderProjectNode);
+                })()}
               </div>
             </div>
           </div>
 
-          <div className="shrink-0 space-y-0.5 border-t border-white/[0.06] px-3 py-1.5">
-            <button
-              type="button"
-              onClick={() => navigate('aya')}
-              className={cn(
-                'flex w-full items-center gap-0.5 rounded-[8px] px-2.5 py-1.5 text-[12.5px] transition-colors',
-                state.route.kind === 'aya' ? 'bg-[#1e78ff] font-semibold text-white' : 'text-slate-300/90 hover:bg-white/10 hover:text-white',
-              )}
-            >
-              <span className="flex h-6 w-6 items-center justify-center rounded-[6px] bg-gradient-to-br from-[#7c3aed] to-[#14b8a6] text-white">
-                <Icon name="sparkles" size={13} />
-              </span>
-              <span className="flex-1 text-left">رسائل آية</span>
-              {ayaUnread > 0 ? <span className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white">{ayaUnread}</span> : null}
-            </button>
-            {navButton({ kind: 'reporting', label: 'التقارير', icon: 'chart', tone: 'cyan' }, state.route.kind === 'reporting', () => navigate('reporting'))}
-            {navButton({ kind: 'settings', label: 'الإعدادات', icon: 'settings', tone: 'slate' }, state.route.kind === 'settings', () => navigate('settings'))}
+          {/* compact bottom bar */}
+          <div className="shrink-0 border-t border-white/[0.06] px-2.5 py-1">
+            <div className="grid grid-cols-3 gap-1">
+              {navCell({ kind: 'aya', label: 'رسائل آية', icon: 'sparkles', tone: 'purple' }, state.route.kind === 'aya', () => navigate('aya'), navBadgeCount.aya)}
+              {navCell({ kind: 'reporting', label: 'التقارير', icon: 'chart', tone: 'cyan' }, state.route.kind === 'reporting', () => navigate('reporting'))}
+              {navCell({ kind: 'settings', label: 'الإعدادات', icon: 'settings', tone: 'slate' }, state.route.kind === 'settings', () => navigate('settings'))}
+            </div>
           </div>
 
-          {/* live status widget */}
-          <div className="shrink-0 m-2 rounded-[9px] bg-[#0f1b2d] p-2 ring-1 ring-white/[0.06]">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] font-bold text-white/70">حالة آية المباشرة</span>
-              <span className="flex items-center gap-1 text-[9px] font-semibold text-emerald-400">
-                <span className="relative flex h-1.5 w-1.5">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-70" />
-                  <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                </span>
-                متصلة
+          {/* single-line live status strip */}
+          <div className="flex shrink-0 items-center justify-between gap-2 border-t border-white/[0.06] px-2 py-1 text-[11px]">
+            <span className="flex shrink-0 items-center gap-1 font-semibold text-emerald-400">
+              <span className="relative flex h-1.5 w-1.5">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-70" />
+                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-400" />
               </span>
-            </div>
-            <p className="mt-0.5 truncate text-[11px] font-semibold text-white" dir="ltr">
-              {ayaModel ? ayaModel.label : 'لم يُضف مزوّد بعد'} · {ayaModel?.latency ? `${ayaModel.latency}ms` : '—'} · {toolCount} أدوات
-            </p>
+              متصلة
+            </span>
+            <span className="min-w-0 truncate text-left font-semibold text-white/55" dir="ltr">
+              {ayaModel ? ayaModel.label : 'لم يُضف مزوّد بعد'}
+            </span>
           </div>
         </aside>
 
@@ -464,4 +492,4 @@ export function Shell() {
       </div>
     </div>
   );
-}
+}

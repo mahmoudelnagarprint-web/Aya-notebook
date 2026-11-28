@@ -95,7 +95,7 @@ export function SidebarProjectRow({
       </button>
 
       {/* Hover actions: add subproject / edit (move under another project) */}
-      <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/project:opacity-100">
+      <div className="flex shrink-0 items-center gap-0.5">
         {onAddSubproject ? (
           <button
             type="button"
@@ -106,7 +106,7 @@ export function SidebarProjectRow({
             }}
             title="إضافة مشروع فرعي"
             aria-label={`إضافة مشروع فرعي داخل ${project.name}`}
-            className="flex h-5 w-5 items-center justify-center rounded-[4px] text-slate-300 hover:bg-white/10 hover:text-white"
+            className="flex h-5 w-5 items-center justify-center rounded-[4px] text-slate-300 opacity-60 transition-opacity hover:bg-white/10 hover:text-white focus-visible:opacity-100 group-hover/project:opacity-100"
           >
             <Icon name="plus" size={11} strokeWidth={2.6} />
           </button>
@@ -121,7 +121,7 @@ export function SidebarProjectRow({
             }}
             title="تعديل المشروع"
             aria-label={`تعديل ${project.name}`}
-            className="flex h-5 w-5 items-center justify-center rounded-[4px] text-[11px] leading-none text-slate-300 hover:bg-white/10 hover:text-white"
+            className="flex h-5 w-5 items-center justify-center rounded-[4px] text-[11px] leading-none text-slate-300 opacity-0 transition-opacity hover:bg-white/10 hover:text-white focus-visible:opacity-100 group-hover/project:opacity-100"
           >
             ✎
           </button>
